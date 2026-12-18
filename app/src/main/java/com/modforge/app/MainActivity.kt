@@ -244,7 +244,6 @@ private fun ProjectCard(project: Project, onClick: () -> Unit) {
 @Composable
 private fun ProjectDetails(project: Project, versions: List<ProjectVersion>, loading: Boolean, onDownload: (ProjectVersion) -> Unit) {
     Column(Modifier.fillMaxSize().padding(18.dp)) {
-        TextButton(onClick = {}) { Text("PROJECT DETAILS", color=Violet) }
         Text(project.title, style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
         Text("by ${project.author}", color=Subtle)
         Spacer(Modifier.height(12.dp))

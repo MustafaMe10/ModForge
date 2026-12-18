@@ -655,7 +655,30 @@ private object CurseForge {
     private fun classId(type: String) = when (type) { "modpack" -> 4471; "resourcepack" -> 12; "shader" -> 6552; else -> 6 }
     private fun loaderId(loader: String) = when (loader) { "Forge" -> 1; "Fabric" -> 4; "Quilt" -> 5; "NeoForge" -> 6; else -> 0 }
 
-    suspend fun gameVersions(key: String): List<String> = withContext(Dispatchers.IO) { val c = URL("https://api.curseforge.com/v1/minecraft/version").openConnection() as HttpURLConnection; c.setRequestProperty("x-api-key", key); try { val a = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONArray("data") ?: JSONArray(); (0 until a.length()).map { a.getJSONObject(it).optString("name") }.filter { it.isNotBlank() } } finally { c.disconnect() } }
+    suspend fun gameVersions(key: String): List<String> = withContext(Dispatchers.IO) {
+        fun fetchArray(address: String): JSONArray {
+            val connection = URL(address).openConnection() as HttpURLConnection
+            connection.setRequestProperty("x-api-key", key)
+            connection.setRequestProperty("Accept", "application/json")
+            return try {
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("CurseForge versions error: HTTP $code")
+                JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONArray("data") ?: JSONArray()
+            } finally { connection.disconnect() }
+        }
+        val types = fetchArray("https://api.curseforge.com/v1/games/432/version-types")
+        val releaseTypeIds = (0 until types.length()).mapNotNull { i ->
+            val type = types.getJSONObject(i)
+            if (type.optString("name").contains("release", ignoreCase = true)) type.optInt("id") else null
+        }.toSet()
+        val versions = fetchArray("https://api.curseforge.com/v1/minecraft/version")
+        (0 until versions.length()).mapNotNull { i ->
+            val version = versions.getJSONObject(i)
+            val value = version.optString("versionString")
+            if (value.isNotBlank() && version.optBoolean("approved", true) &&
+                (releaseTypeIds.isEmpty() || version.optInt("gameVersionTypeId") in releaseTypeIds)) value else null
+        }.distinct()
+    }
     suspend fun details(id: String, key: String): Project = withContext(Dispatchers.IO) { val c = URL("https://api.curseforge.com/v1/mods/$id").openConnection() as HttpURLConnection; c.setRequestProperty("x-api-key", key); try { val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONObject("data"); val a = o.optJSONArray("screenshots") ?: JSONArray(); val authors = o.optJSONArray("authors") ?: JSONArray(); Project(id, o.optString("name"), if (authors.length()>0) authors.getJSONObject(0).optString("name") else "Unknown", o.optString("summary"), o.optLong("downloadCount"), o.optJSONObject("logo")?.optString("url") ?: "", "CurseForge", Html.fromHtml(o.optString("description"), Html.FROM_HTML_MODE_COMPACT).toString(), (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("url")?.takeIf { u -> u.isNotBlank() } }) } finally { c.disconnect() } }
     suspend fun search(query: String, type: String, sort: String, gameVersion: String, loader: String, key: String, page: Int, pageSize: Int): List<Project> = withContext(Dispatchers.IO) {
         require(key.isNotBlank()) { "Add your CurseForge API key in Settings." }

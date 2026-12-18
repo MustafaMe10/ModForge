@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -152,7 +153,7 @@ private fun ModForge(context: Context) {
                                         )
                                     )
                                     Text("CONTENT TYPE", color = Subtle, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                         listOf("mod" to "Mods", "modpack" to "Packs", "resourcepack" to "Textures", "shader" to "Shaders").forEach { (value, label) ->
                                             FilterChip(
                                                 selected = kind == value, onClick = { kind = value },
@@ -177,7 +178,7 @@ private fun ModForge(context: Context) {
                                             FilterDropdown("Mod loader", loader, listOf("Any loader","Forge","Fabric","NeoForge","Quilt")) { loader = it }
                                         }
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                                         Text("SORT", color = Subtle, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                         Spacer(Modifier.width(8.dp))
                                         listOf("relevance", "downloads", "newest", "updated").forEach { value ->

@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,7 +39,7 @@ private val Panel = Color(0xFF171A27)
 private val Violet = Color(0xFF9B78FF)
 private val Subtle = Color(0xFF9CA3B8)
 
-data class Project(val id: String, val title: String, val author: String, val description: String, val downloads: Long)
+data class Project(val id: String, val title: String, val author: String, val description: String, val downloads: Long, val iconUrl: String = "")
 data class ProjectVersion(val title: String, val number: String, val gameVersions: String, val fileName: String, val url: String)
 
 class MainActivity : ComponentActivity() {
@@ -53,6 +54,8 @@ private fun ModForge(context: Context) {
     var tab by remember { mutableStateOf("Discover") }
     var query by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("mod") }
+    var gameVersion by remember { mutableStateOf("All versions") }
+    var loader by remember { mutableStateOf("Any loader") }
     var sort by remember { mutableStateOf("relevance") }
     var projects by remember { mutableStateOf<List<Project>>(emptyList()) }
     var selected by remember { mutableStateOf<Project?>(null) }
@@ -115,7 +118,7 @@ private fun ModForge(context: Context) {
                                 OutlinedTextField(
                                     value = query, onValueChange = { query = it },
                                     modifier = Modifier.fillMaxWidth(),
-                                    placeholder = { Text("Search mods and packs") },
+                                    placeholder = { Text("Search Minecraft content") },
                                     leadingIcon = { Icon(Icons.Default.Search, null) },
                                     singleLine = true, shape = RoundedCornerShape(16.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -125,7 +128,7 @@ private fun ModForge(context: Context) {
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("mod" to "Mods", "resourcepack" to "Packs", "shader" to "Shaders").forEach { (value,label) ->
+                                    listOf("mod" to "Mods", "modpack" to "Modpacks", "resourcepack" to "Resource Packs", "shader" to "Shaders").forEach { (value,label) ->
                                         FilterChip(
                                             selected = kind == value, onClick = { kind = value },
                                             label = { Text(label) },
@@ -153,7 +156,7 @@ private fun ModForge(context: Context) {
                                     onClick = { scope.launch { loadProjects() } },
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.buttonColors(containerColor = Violet)
-                                ) { Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text("Search Modrinth") }
+                                ) { Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text("Search content") }
                                 Spacer(Modifier.height(12.dp))
                                 Text("Projects", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
@@ -294,7 +297,7 @@ private object Modrinth {
         (0 until hits.length()).map { i ->
             val o = hits.getJSONObject(i)
             Project(o.getString("project_id"), o.optString("title"), o.optString("author"),
-                o.optString("description"), o.optLong("downloads"))
+                o.optString("description"), o.optLong("downloads"), o.optString("icon_url"))
         }
     }
 

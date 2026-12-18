@@ -249,8 +249,13 @@ private fun ProjectCard(project: Project, onClick: () -> Unit) {
     ) {
         Column(Modifier.padding(15.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Box(Modifier.size(43.dp).background(Color(0xFF29243B), RoundedCornerShape(12.dp)), contentAlignment=Alignment.Center) {
-                    Icon(Icons.Default.Extension, null, tint=Violet)
+                if (project.iconUrl.isNotBlank()) {
+                    AsyncImage(model = project.iconUrl, contentDescription = project.title,
+                        modifier = Modifier.size(58.dp).clip(RoundedCornerShape(13.dp)))
+                } else {
+                    Box(Modifier.size(58.dp).background(Color(0xFF29243B), RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Extension, null, tint = Violet)
+                    }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {

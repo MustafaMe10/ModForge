@@ -184,7 +184,7 @@ private fun ModForge(context: Context) {
                                         selected = project
                                         versionLoading = true
                                         scope.launch {
-                                            versions = try { Modrinth.versions(project.id) } catch (_: Exception) { emptyList() }
+                                            versions = try { if (project.source == "Modrinth") Modrinth.versions(project.id, gameVersion, loader) else CurseForge.versions(project.id, gameVersion, loader, apiKey) } catch (e: Exception) { error = e.message; emptyList() }
                                             versionLoading = false
                                         }
                                     }
@@ -328,8 +328,9 @@ private object Modrinth {
         }
     }
 
-    suspend fun versions(projectId: String): List<ProjectVersion> = withContext(Dispatchers.IO) {
-        val array = JSONArray(request("https://api.modrinth.com/v2/project/$projectId/version"))
+    suspend fun versions(projectId: String, gameVersion: String, loader: String): List<ProjectVersion> = withContext(Dispatchers.IO) {
+        val params = buildString { if (loader != "Any loader") append("?loaders=").append(URLEncoder.encode(JSONArray().put(loader.lowercase()).toString(), "UTF-8")); if (gameVersion != "All versions") append(if (contains("?")) "&" else "?").append("game_versions=").append(URLEncoder.encode(JSONArray().put(gameVersion).toString(), "UTF-8")) }
+        val array = JSONArray(request("https://api.modrinth.com/v2/project/$projectId/version$params"))
         buildList {
             for (i in 0 until array.length()) {
                 val v = array.getJSONObject(i)
@@ -353,6 +354,72 @@ private object Modrinth {
         return try {
             if (connection.responseCode !in 200..299) throw IllegalStateException("Modrinth returned HTTP ${connection.responseCode}")
             connection.inputStream.bufferedReader().use { it.readText() }
+        } finally { connection.disconnect() }
+    }
+}
+
+
+private object CurseForge {
+    private fun classId(type: String) = when (type) { "modpack" -> 4471; "resourcepack" -> 12; "shader" -> 6552; else -> 6 }
+    private fun loaderId(loader: String) = when (loader) { "Forge" -> 1; "Fabric" -> 4; "Quilt" -> 5; "NeoForge" -> 6; else -> 0 }
+
+    suspend fun search(query: String, type: String, sort: String, gameVersion: String, loader: String, key: String): List<Project> = withContext(Dispatchers.IO) {
+        require(key.isNotBlank()) { "Add your CurseForge API key in Settings." }
+        val params = buildString {
+            append("gameId=432&classId=").append(classId(type))
+            if (query.isNotBlank()) append("&searchFilter=").append(URLEncoder.encode(query, "UTF-8"))
+            if (gameVersion != "All versions") append("&gameVersion=").append(URLEncoder.encode(gameVersion, "UTF-8"))
+            if (loader != "Any loader" && gameVersion != "All versions") append("&modLoaderType=").append(loaderId(loader))
+            append("&sortField=").append(if (sort == "newest" || sort == "updated") "3" else "6")
+            append("&sortOrder=desc&index=0&pageSize=30")
+        }
+        val connection = URL("https://api.curseforge.com/v1/mods/search?$params").openConnection() as HttpURLConnection
+        connection.setRequestProperty("x-api-key", key)
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("User-Agent", "MustafaMe10/ModForge/0.2.0")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("CurseForge API error: HTTP " + code)
+            val arr = JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONArray("data") ?: JSONArray()
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val authors = o.optJSONArray("authors") ?: JSONArray()
+                val author = if (authors.length() > 0) authors.getJSONObject(0).optString("name") else "Unknown"
+                val icon = o.optJSONObject("logo")?.optString("url") ?: ""
+                Project(o.optInt("id").toString(), o.optString("name"), author, o.optString("summary"), o.optLong("downloadCount"), icon, "CurseForge")
+            }
+        } finally { connection.disconnect() }
+    }
+
+    suspend fun versions(id: String, gameVersion: String, loader: String, key: String): List<ProjectVersion> = withContext(Dispatchers.IO) {
+        val params = buildString {
+            if (gameVersion != "All versions") append("?gameVersion=").append(URLEncoder.encode(gameVersion, "UTF-8"))
+            if (loader != "Any loader") append(if (contains("?")) "&" else "?").append("modLoaderType=").append(loaderId(loader))
+            append(if (contains("?")) "&" else "?").append("pageSize=50")
+        }
+        val connection = URL("https://api.curseforge.com/v1/mods/" + id + "/files" + params).openConnection() as HttpURLConnection
+        connection.setRequestProperty("x-api-key", key)
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("User-Agent", "MustafaMe10/ModForge/0.2.0")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("CurseForge files error: HTTP " + code)
+            val arr = JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONArray("data") ?: JSONArray()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val f = arr.getJSONObject(i)
+                    val gameArray = f.optJSONArray("gameVersions") ?: JSONArray()
+                    val games = (0 until gameArray.length()).map { gameArray.optString(it) }
+                    val loaderArray = f.optJSONArray("sortableGameVersions") ?: JSONArray()
+                    val foundLoaders = (0 until loaderArray.length()).mapNotNull { j ->
+                        when (loaderArray.getJSONObject(j).optInt("modLoader")) { 1 -> "Forge"; 4 -> "Fabric"; 5 -> "Quilt"; 6 -> "NeoForge"; else -> null }
+                    }.distinct()
+                    val url = f.optString("downloadUrl")
+                    if (url.isNotBlank() && (gameVersion == "All versions" || gameVersion in games) && (loader == "Any loader" || loader in foundLoaders)) {
+                        add(ProjectVersion(f.optString("displayName"), f.optInt("id").toString(), games.joinToString(", "), f.optString("fileName"), url))
+                    }
+                }
+            }
         } finally { connection.disconnect() }
     }
 }

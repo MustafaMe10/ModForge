@@ -71,8 +71,10 @@ private fun ModForge(context: Context) {
     suspend fun loadProjects() {
         loading = true
         error = null
-        try { projects = if (source == "Modrinth") Modrinth.search(query, kind, sort, gameVersion, loader) else CurseForge.search(query, kind, sort, gameVersion, loader, apiKey) }
-        catch (e: Exception) { error = e.message ?: "Something went wrong" }
+        try {
+            projects = if (source == "Modrinth") Modrinth.search(query, kind, sort, gameVersion, loader)
+            else CurseForge.search(query, kind, sort, gameVersion, loader, apiKey)
+        } catch (e: Exception) { error = e.message ?: "Something went wrong" }
         loading = false
     }
 
@@ -83,10 +85,9 @@ private fun ModForge(context: Context) {
         Scaffold(
             containerColor = Night,
             bottomBar = {
-                NavigationBar(containerColor = Panel) {
-                    listOf("Home", "Discover", "Downloads", "Library", "Settings").forEach { item ->
-                        val icon = when(item) {
-                            "Home" -> Icons.Default.Home
+                NavigationBar(containerColor = Color(0xFF111522), tonalElevation = 0.dp) {
+                    listOf("Discover", "Downloads", "Library", "Settings").forEach { item ->
+                        val icon = when (item) {
                             "Discover" -> Icons.Default.Explore
                             "Downloads" -> Icons.Default.Download
                             "Library" -> Icons.Default.Bookmarks
@@ -98,8 +99,8 @@ private fun ModForge(context: Context) {
                             icon = { Icon(icon, contentDescription = item) },
                             label = { Text(item) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Violet, selectedTextColor = Violet,
-                                indicatorColor = Violet.copy(alpha = .16f),
+                                selectedIconColor = Color.White, selectedTextColor = Violet,
+                                indicatorColor = Violet.copy(alpha = .22f),
                                 unselectedIconColor = Subtle, unselectedTextColor = Subtle
                             )
                         )
@@ -107,104 +108,197 @@ private fun ModForge(context: Context) {
                 }
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
-                Header()
-                when (tab) {
-                    "Home", "Discover" -> {
-                        if (selected == null) {
-                            Column(Modifier.padding(horizontal = 18.dp)) {
-                                Spacer(Modifier.height(14.dp))
-                                Text(if (tab == "Home") "Your next Minecraft favorite." else "Discover content",
-                                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                Text("Explore community-made content.", color = Subtle)
-                                Spacer(Modifier.height(16.dp))
-                                OutlinedTextField(
-                                    value = query, onValueChange = { query = it },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = { Text("Search Minecraft content") },
-                                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                                    singleLine = true, shape = RoundedCornerShape(16.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF34384A),
-                                        focusedContainerColor = Panel, unfocusedContainerColor = Panel
-                                    )
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("SOURCE", color = Subtle, style = MaterialTheme.typography.labelSmall)
-                                    FilterChip(selected = source == "Modrinth", onClick = { source = "Modrinth" }, label = { Text("Modrinth") })
-                                    FilterChip(selected = source == "CurseForge", onClick = { source = "CurseForge" }, label = { Text("CurseForge") })
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("mod" to "Mods", "modpack" to "Modpacks", "resourcepack" to "Resource Packs", "shader" to "Shaders").forEach { (value,label) ->
-                                        FilterChip(
-                                            selected = kind == value, onClick = { kind = value },
-                                            label = { Text(label) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = Violet.copy(alpha=.22f),
-                                                selectedLabelColor = Color.White
-                                            )
-                                        )
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterDropdown("Minecraft version", gameVersion, listOf("All versions","1.21.1","1.20.1","1.19.2","1.18.2","1.16.5","1.12.2","1.8.9")) { gameVersion = it }
-                                    FilterDropdown("Mod loader", loader, listOf("Any loader","Forge","Fabric","NeoForge","Quilt")) { loader = it }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Sort by", color = Subtle, style = MaterialTheme.typography.labelMedium)
-                                    Spacer(Modifier.width(8.dp))
-                                    listOf("relevance", "downloads", "newest", "updated").forEach { value ->
-                                        if (sort == value) {
-                                            AssistChip(onClick = {}, label = { Text(value.replaceFirstChar { it.uppercase() }) })
-                                        } else {
-                                            TextButton(onClick = { sort = value }) {
-                                                Text(value.replaceFirstChar { it.uppercase() }, color = Subtle)
+            when (tab) {
+                "Discover" -> {
+                    LaunchedEffect(kind, sort, gameVersion, loader, source) { loadProjects() }
+                    if (selected == null) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize().padding(padding),
+                            contentPadding = PaddingValues(bottom = 26.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item { Header() }
+                            item {
+                                Column(Modifier.padding(horizontal = 18.dp)) {
+                                    Spacer(Modifier.height(5.dp))
+                                    Card(
+                                        shape = RoundedCornerShape(24.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Box(Modifier.background(Brush.linearGradient(listOf(Color(0xFF38265F), Color(0xFF17263B), Color(0xFF101522)))).padding(20.dp)) {
+                                            Column {
+                                                Text("MODS. WORLDS. POSSIBILITIES.", color = Color(0xFFC9B8FF), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                                Spacer(Modifier.height(8.dp))
+                                                Text("Find your next\nfavorite.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Color.White)
+                                                Spacer(Modifier.height(6.dp))
+                                                Text("A better place to explore Minecraft content.", color = Color(0xFFD0D3E2), style = MaterialTheme.typography.bodyMedium)
                                             }
                                         }
                                     }
                                 }
-                                Button(
-                                    onClick = { scope.launch { loadProjects() } },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Violet)
-                                ) { Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text("Search " + source) }
-                                Spacer(Modifier.height(12.dp))
-                                Text("Projects", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
-                            LaunchedEffect(kind, sort, gameVersion, loader, source) { loadProjects() }
-                            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Violet)
-                            error?.let { Text(it, color = Color(0xFFFF8B8B), modifier = Modifier.padding(16.dp)) }
-                            LazyColumn(
-                                contentPadding = PaddingValues(start=18.dp,end=18.dp,top=10.dp,bottom=18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(projects, key = { it.id }) { project ->
+                            item {
+                                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedTextField(
+                                        value = query, onValueChange = { query = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        placeholder = { Text("Search mods, packs, shaders…") },
+                                        leadingIcon = { Icon(Icons.Default.Search, null, tint = Violet) },
+                                        singleLine = true, shape = RoundedCornerShape(18.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF34384A),
+                                            focusedContainerColor = Panel, unfocusedContainerColor = Panel
+                                        )
+                                    )
+                                    Text("CONTENT TYPE", color = Subtle, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        listOf("mod" to "Mods", "modpack" to "Packs", "resourcepack" to "Textures", "shader" to "Shaders").forEach { (value, label) ->
+                                            FilterChip(
+                                                selected = kind == value, onClick = { kind = value },
+                                                label = { Text(label, maxLines = 1) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = Violet.copy(alpha = .28f),
+                                                    selectedLabelColor = Color.White
+                                                )
+                                            )
+                                        }
+                                    }
+                                    Text("SOURCE", color = Subtle, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(selected = source == "Modrinth", onClick = { source = "Modrinth" }, label = { Text("Modrinth") })
+                                        FilterChip(selected = source == "CurseForge", onClick = { source = "CurseForge" }, label = { Text("CurseForge") })
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Box(Modifier.weight(1f)) {
+                                            FilterDropdown("Minecraft version", gameVersion, listOf("All versions","1.21.1","1.20.1","1.19.2","1.18.2","1.16.5","1.12.2","1.8.9")) { gameVersion = it }
+                                        }
+                                        Box(Modifier.weight(1f)) {
+                                            FilterDropdown("Mod loader", loader, listOf("Any loader","Forge","Fabric","NeoForge","Quilt")) { loader = it }
+                                        }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("SORT", color = Subtle, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.width(8.dp))
+                                        listOf("relevance", "downloads", "newest", "updated").forEach { value ->
+                                            if (sort == value) AssistChip(onClick = {}, label = { Text(value.replaceFirstChar { it.uppercase() }) })
+                                            else TextButton(onClick = { sort = value }, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                                                Text(value.replaceFirstChar { it.uppercase() }, color = Subtle, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { scope.launch { loadProjects() } },
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Violet)
+                                    ) {
+                                        Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text("Explore $source", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Explore projects", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                                        Text(if (loading) "Finding great content…" else "${projects.size} results", color = Subtle, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Violet, strokeWidth = 2.dp)
+                                }
+                            }
+                            if (error != null) item {
+                                Text(error ?: "", color = Color(0xFFFF8B8B), modifier = Modifier.padding(horizontal = 18.dp))
+                            }
+                            if (!loading && projects.isEmpty() && error == null) item {
+                                Text("No projects yet. Try another search or filter.", color = Subtle, modifier = Modifier.padding(horizontal = 18.dp))
+                            }
+                            items(projects, key = { it.source + it.id }) { project ->
+                                Box(Modifier.padding(horizontal = 18.dp)) {
                                     ProjectCard(project) {
                                         selected = project
                                         versionLoading = true
                                         scope.launch {
-                                            versions = try { if (project.source == "Modrinth") Modrinth.versions(project.id, gameVersion, loader) else CurseForge.versions(project.id, gameVersion, loader, apiKey) } catch (e: Exception) { error = e.message; emptyList() }
+                                            versions = try {
+                                                if (project.source == "Modrinth") Modrinth.versions(project.id, gameVersion, loader)
+                                                else CurseForge.versions(project.id, gameVersion, loader, apiKey)
+                                            } catch (e: Exception) { error = e.message; emptyList() }
                                             versionLoading = false
                                         }
                                     }
                                 }
                             }
-                        } else {
-                            ProjectDetails(selected!!, versions, versionLoading) { version ->
-                                enqueue(context, version)
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize().padding(padding),
+                            contentPadding = PaddingValues(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item {
+                                TextButton(onClick = { selected = null }) {
+                                    Icon(Icons.Default.ArrowBack, null); Spacer(Modifier.width(6.dp)); Text("Back to discovery")
+                                }
+                            }
+                            item {
+                                Column {
+                                    Text(selected!!.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                                    Text("by ${selected!!.author} · ${selected!!.source}", color = Subtle)
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(selected!!.description, color = Subtle)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("Available versions", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Text("Choose a file compatible with your Minecraft setup.", color = Subtle, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if (versionLoading) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Violet) } }
+                            else if (versions.isEmpty()) item { Text("No downloadable versions were found.", color = Subtle) }
+                            else items(versions) { version ->
+                                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(version.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${version.number} · ${version.gameVersions}", color = Subtle, style = MaterialTheme.typography.labelSmall)
+                                            Text(version.fileName, color = Subtle, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Button(onClick = { enqueue(context, version) }, colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
+                                            Icon(Icons.Default.Download, null); Spacer(Modifier.width(4.dp)); Text("Get")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    "Downloads" -> InfoPage("Downloads", "Files are saved in Downloads/ModForge using Android's download manager.", Icons.Default.Download)
-                    "Library" -> InfoPage("Your library", "Your saved projects will appear here in a future update.", Icons.Default.Bookmarks)
-                    else -> InfoPage("Settings", "ModForge 0.1.0\nDark theme · English · Download only", Icons.Default.Settings)
+                }
+                "Downloads" -> InfoPage("Downloads", "Files are saved in Downloads/ModForge using Android's download manager.", Icons.Default.Download, Modifier.fillMaxSize().padding(padding))
+                "Library" -> InfoPage("Your library", "Your saved projects will appear here in a future update.", Icons.Default.Bookmarks, Modifier.fillMaxSize().padding(padding))
+                else -> {
+                    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp)) {
+                        item { Header() }
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                                Text("Manage your content sources.", color = Subtle)
+                                Text("CURSEFORGE API KEY", color = Subtle, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                OutlinedTextField(
+                                    value = apiKey, onValueChange = {
+                                        apiKey = it
+                                        context.getSharedPreferences("modforge", Context.MODE_PRIVATE).edit().putString("curseforge_key", it).apply()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    placeholder = { Text("Paste API key") },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Violet, unfocusedBorderColor = Color(0xFF34384A))
+                                )
+                                Text("Your key is stored locally on this device.", color = Subtle, style = MaterialTheme.typography.bodySmall)
+                                Text("ModForge 0.2.0 · Dark theme · Download only", color = Subtle, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
-
 
 @Composable
 private fun FilterDropdown(label: String, value: String, options: List<String>, onSelect: (String) -> Unit) {

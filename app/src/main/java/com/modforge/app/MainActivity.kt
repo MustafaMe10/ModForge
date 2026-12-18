@@ -74,6 +74,7 @@ private fun ModForge(context: Context) {
     var availableGameVersions by remember { mutableStateOf<List<String>>(emptyList()) }
     var selected by remember { mutableStateOf<Project?>(null) }
     var versions by remember { mutableStateOf<List<ProjectVersion>>(emptyList()) }
+    var projectVersionCatalog by remember { mutableStateOf<List<ProjectVersion>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var versionLoading by remember { mutableStateOf(false) }
@@ -271,7 +272,10 @@ private fun ModForge(context: Context) {
                                         scope.launch {
                                             val details = try { if (project.source == "Modrinth") Modrinth.details(project.id) else CurseForge.details(project.id, apiKey) } catch (_: Exception) { project }
                                             selected = details.copy(author = project.author, downloads = project.downloads)
-                                            versions = try { if (project.source == "Modrinth") Modrinth.versions(project.id, gameVersion, loader) else CurseForge.versions(project.id, gameVersion, loader, apiKey) } catch (e: Exception) { error = e.message; emptyList() }
+                                            projectVersionCatalog = try { if (project.source == "Modrinth") Modrinth.versions(project.id, "All versions", "Any loader") else CurseForge.versions(project.id, "All versions", "Any loader", apiKey) } catch (e: Exception) { error = e.message; emptyList() }
+                                            versions = projectVersionCatalog
+                                            gameVersion = "All versions"
+                                            loader = "Any loader"
                                             versionLoading = false
                                         }
                                     }, onQuickDownload = {
@@ -328,17 +332,18 @@ private fun ModForge(context: Context) {
                                     Text("Choose a file compatible with your Minecraft setup.", color = Subtle, style = MaterialTheme.typography.bodySmall)
                                     Spacer(Modifier.height(12.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Box(Modifier.weight(1f)) { FilterDropdown("Minecraft version", gameVersion, listOf("All versions") + availableGameVersions) { gameVersion = it } }
-                                        Box(Modifier.weight(1f)) { FilterDropdown("Mod loader", loader, listOf("Any loader", "Forge", "Fabric", "NeoForge", "Quilt")) { loader = it } }
+                                        Box(Modifier.weight(1f)) { FilterDropdown("Minecraft version", gameVersion, listOf("All versions") + projectVersionCatalog.flatMap { it.gameVersions.split(", ") }.filter { it.isNotBlank() }.distinct().sorted()) { gameVersion = it } }
+                                        Box(Modifier.weight(1f)) { FilterDropdown("Mod loader", loader, listOf("Any loader") + projectVersionCatalog.flatMap { it.loaders.split(", ") }.filter { it.isNotBlank() && it != "Not specified" }.distinct().sorted()) { loader = it } }
                                     }
                                     Button(onClick = {
                                         val current = selected!!
                                         versionLoading = true
                                         scope.launch {
-                                            versions = try {
-                                                if (current.source == "Modrinth") Modrinth.versions(current.id, gameVersion, loader)
-                                                else CurseForge.versions(current.id, gameVersion, loader, apiKey)
-                                            } catch (e: Exception) { error = e.message; emptyList() }
+                                            versions = projectVersionCatalog.filter { version ->
+                                                val supportsGame = gameVersion == "All versions" || gameVersion in version.gameVersions.split(", ")
+                                                val supportsLoader = loader == "Any loader" || loader in version.loaders.split(", ")
+                                                supportsGame && supportsLoader
+                                            }
                                             versionLoading = false
                                         }
                                     }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
@@ -371,7 +376,8 @@ private fun ModForge(context: Context) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Downloads", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                Text("Files saved by ModForge", color = Subtle, style = MaterialTheme.typography.bodySmall)
+                                Text("Files saved by ModForge · updates automatically", color = Subtle, style = MaterialTheme.typography.bodySmall)
+                                Text("Pause is not available through Android Download Manager; you can cancel an active download.", color = Subtle, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 18.dp))
                             }
                             IconButton(onClick = { downloadRefresh++ }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh downloads", tint = Violet) }
                         }
@@ -611,7 +617,7 @@ private object Modrinth {
     }
 
     suspend fun versions(projectId: String, gameVersion: String, loader: String): List<ProjectVersion> = withContext(Dispatchers.IO) {
-        val params = buildString { if (loader != "Any loader") append("?loaders=").append(URLEncoder.encode(JSONArray().put(loader.lowercase()).toString(), "UTF-8")); if (gameVersion != "All versions") append(if (contains("?")) "&" else "?").append("game_versions=").append(URLEncoder.encode(JSONArray().put(gameVersion).toString(), "UTF-8")) }
+        val params = ""
         val array = JSONArray(request("https://api.modrinth.com/v2/project/$projectId/version$params"))
         buildList {
             for (i in 0 until array.length()) {
@@ -698,7 +704,6 @@ private object CurseForge {
                     val f = arr.getJSONObject(i)
                     val gameArray = f.optJSONArray("gameVersions") ?: JSONArray()
                     val games = (0 until gameArray.length()).map { gameArray.optString(it) }
-                    val loaderArray = f.optJSONArray("sortableGameVersions") ?: JSONArray()
                     val modLoaderId = f.optInt("modLoader", 0)
                     val fileLoader = when (modLoaderId) { 1 -> "Forge"; 4 -> "Fabric"; 5 -> "Quilt"; 6 -> "NeoForge"; else -> "" }
                     val url = f.optString("downloadUrl")

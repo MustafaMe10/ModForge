@@ -3,6 +3,7 @@ package com.modforge.app
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
+import android.text.Html
 import android.os.Bundle
 import android.os.Environment
 import androidx.activity.ComponentActivity
@@ -42,7 +43,7 @@ private val Panel = Color(0xFF171A27)
 private val Violet = Color(0xFF9B78FF)
 private val Subtle = Color(0xFF9CA3B8)
 
-data class Project(val id: String, val title: String, val author: String, val description: String, val downloads: Long, val iconUrl: String = "", val source: String = "Modrinth")
+data class Project(val id: String, val title: String, val author: String, val description: String, val downloads: Long, val iconUrl: String = "", val source: String = "Modrinth", val fullDescription: String = "", val gallery: List<String> = emptyList())
 data class ProjectVersion(val title: String, val number: String, val gameVersions: String, val fileName: String, val url: String)
 
 class MainActivity : ComponentActivity() {
@@ -63,6 +64,13 @@ private fun ModForge(context: Context) {
     var apiKey by remember { mutableStateOf(context.getSharedPreferences("modforge", Context.MODE_PRIVATE).getString("curseforge_key", "") ?: "") }
     var sort by remember { mutableStateOf("relevance") }
     var projects by remember { mutableStateOf<List<Project>>(emptyList()) }
+    var page by remember { mutableIntStateOf(0) }
+    var pageSize by remember { mutableIntStateOf(30) }
+    var hasMore by remember { mutableStateOf(false) }
+    var pendingDownload by remember { mutableStateOf<Project?>(null) }
+    var chooseDownloadVersion by remember { mutableStateOf("All versions") }
+    var chooseDownloadLoader by remember { mutableStateOf("Any loader") }
+    var availableGameVersions by remember { mutableStateOf<List<String>>(emptyList()) }
     var selected by remember { mutableStateOf<Project?>(null) }
     var versions by remember { mutableStateOf<List<ProjectVersion>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
@@ -74,11 +82,15 @@ private fun ModForge(context: Context) {
         loading = true
         error = null
         try {
-            projects = if (source == "Modrinth") Modrinth.search(query, kind, sort, gameVersion, loader)
-            else CurseForge.search(query, kind, sort, gameVersion, loader, apiKey)
+            val result = if (source == "Modrinth") Modrinth.search(query, kind, sort, gameVersion, loader, page, pageSize)
+            else CurseForge.search(query, kind, sort, gameVersion, loader, apiKey, page, pageSize)
+            projects = result
+            hasMore = result.size == pageSize
         } catch (e: Exception) { error = e.message ?: "Something went wrong" }
         loading = false
     }
+
+    LaunchedEffect(source) { availableGameVersions = try { if (source == "Modrinth") Modrinth.gameVersions() else CurseForge.gameVersions(apiKey) } catch (_: Exception) { emptyList() } }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Violet, background = Night, surface = Panel,
@@ -112,7 +124,7 @@ private fun ModForge(context: Context) {
         ) { padding ->
             when (tab) {
                 "Discover" -> {
-                    LaunchedEffect(kind, sort, gameVersion, loader, source) { loadProjects() }
+                    LaunchedEffect(kind, sort, gameVersion, loader, source, page, pageSize) { loadProjects() }
                     if (selected == null) {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize().padding(padding),
@@ -157,7 +169,7 @@ private fun ModForge(context: Context) {
                                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                         listOf("mod" to "Mods", "modpack" to "Packs", "resourcepack" to "Textures", "shader" to "Shaders").forEach { (value, label) ->
                                             FilterChip(
-                                                selected = kind == value, onClick = { kind = value },
+                                                selected = kind == value, onClick = { kind = value; page = 0 },
                                                 label = { Text(label, maxLines = 1) },
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = Violet.copy(alpha = .28f),
@@ -168,15 +180,15 @@ private fun ModForge(context: Context) {
                                     }
                                     Text("SOURCE", color = Subtle, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(selected = source == "Modrinth", onClick = { source = "Modrinth" }, label = { Text("Modrinth") })
-                                        FilterChip(selected = source == "CurseForge", onClick = { source = "CurseForge" }, label = { Text("CurseForge") })
+                                        FilterChip(selected = source == "Modrinth", onClick = { source = "Modrinth"; page = 0 }, label = { Text("Modrinth") })
+                                        FilterChip(selected = source == "CurseForge", onClick = { source = "CurseForge"; page = 0 }, label = { Text("CurseForge") })
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Box(Modifier.weight(1f)) {
-                                            FilterDropdown("Minecraft version", gameVersion, listOf("All versions","1.21.1","1.20.1","1.19.2","1.18.2","1.16.5","1.12.2","1.8.9")) { gameVersion = it }
+                                            FilterDropdown("Minecraft version", gameVersion, listOf("All versions") + availableGameVersions) { gameVersion = it; page = 0 }
                                         }
                                         Box(Modifier.weight(1f)) {
-                                            FilterDropdown("Mod loader", loader, listOf("Any loader","Forge","Fabric","NeoForge","Quilt")) { loader = it }
+                                            FilterDropdown("Mod loader", loader, listOf("Any loader","Forge","Fabric","NeoForge","Quilt")) { loader = it; page = 0 }
                                         }
                                     }
                                     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -184,13 +196,13 @@ private fun ModForge(context: Context) {
                                         Spacer(Modifier.width(8.dp))
                                         listOf("relevance", "downloads", "newest", "updated").forEach { value ->
                                             if (sort == value) AssistChip(onClick = {}, label = { Text(value.replaceFirstChar { it.uppercase() }) })
-                                            else TextButton(onClick = { sort = value }, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                                            else TextButton(onClick = { sort = value; page = 0 }, contentPadding = PaddingValues(horizontal = 5.dp)) {
                                                 Text(value.replaceFirstChar { it.uppercase() }, color = Subtle, style = MaterialTheme.typography.labelSmall)
                                             }
                                         }
                                     }
                                     Button(
-                                        onClick = { scope.launch { loadProjects() } },
+                                        onClick = { page = 0; scope.launch { loadProjects() } },
                                         modifier = Modifier.fillMaxWidth().height(50.dp),
                                         shape = RoundedCornerShape(16.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Violet)
@@ -203,7 +215,7 @@ private fun ModForge(context: Context) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("Explore projects", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                                        Text(if (loading) "Finding great content…" else "${projects.size} results", color = Subtle, style = MaterialTheme.typography.labelSmall)
+                                        Text(if (loading) "Finding great content…" else "Page ${page + 1} · ${projects.size} results", color = Subtle, style = MaterialTheme.typography.labelSmall)
                                     }
                                     if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Violet, strokeWidth = 2.dp)
                                 }
@@ -214,19 +226,32 @@ private fun ModForge(context: Context) {
                             if (!loading && projects.isEmpty() && error == null) item {
                                 Text("No projects yet. Try another search or filter.", color = Subtle, modifier = Modifier.padding(horizontal = 18.dp))
                             }
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Results per page", color = Subtle, style = MaterialTheme.typography.labelSmall)
+                                    FilterChip(selected = pageSize == 30, onClick = { pageSize = 30; page = 0 }, label = { Text("30") })
+                                    FilterChip(selected = pageSize == 50, onClick = { pageSize = 50; page = 0 }, label = { Text("50") })
+                                }
+                            }
                             items(projects, key = { it.source + it.id }) { project ->
                                 Box(Modifier.padding(horizontal = 18.dp)) {
-                                    ProjectCard(project) {
+                                    ProjectCard(project, onOpen = {
                                         selected = project
                                         versionLoading = true
                                         scope.launch {
-                                            versions = try {
-                                                if (project.source == "Modrinth") Modrinth.versions(project.id, gameVersion, loader)
-                                                else CurseForge.versions(project.id, gameVersion, loader, apiKey)
-                                            } catch (e: Exception) { error = e.message; emptyList() }
+                                            val details = try { if (project.source == "Modrinth") Modrinth.details(project.id) else CurseForge.details(project.id, apiKey) } catch (_: Exception) { project }
+                                            selected = details
+                                            versions = try { if (project.source == "Modrinth") Modrinth.versions(project.id, gameVersion, loader) else CurseForge.versions(project.id, gameVersion, loader, apiKey) } catch (e: Exception) { error = e.message; emptyList() }
                                             versionLoading = false
                                         }
-                                    }
+                                    }, onQuickDownload = { pendingDownload = project; chooseDownloadVersion = gameVersion; chooseDownloadLoader = loader })
+                                }
+                            }
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(onClick = { if (page > 0) page-- }, enabled = page > 0) { Text("Previous") }
+                                    Text("Page ${page + 1}", color = Subtle)
+                                    Button(onClick = { if (hasMore) page++ }, enabled = hasMore && !loading, colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Next page") }
                                 }
                             }
                         }
@@ -246,7 +271,13 @@ private fun ModForge(context: Context) {
                                     Text(selected!!.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
                                     Text("by ${selected!!.author} · ${selected!!.source}", color = Subtle)
                                     Spacer(Modifier.height(10.dp))
-                                    Text(selected!!.description, color = Subtle)
+                                    if (selected!!.iconUrl.isNotBlank()) AsyncImage(model = selected!!.iconUrl, contentDescription = selected!!.title, modifier = Modifier.size(96.dp).clip(RoundedCornerShape(18.dp)))
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(selected!!.fullDescription.ifBlank { selected!!.description }, color = Subtle)
+                                    if (selected!!.gallery.isNotEmpty()) {
+                                        Spacer(Modifier.height(14.dp)); Text("Gallery", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        selected!!.gallery.forEach { imageUrl -> AsyncImage(model = imageUrl, contentDescription = "Project screenshot", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).heightIn(max = 260.dp)) }
+                                    }
                                     Spacer(Modifier.height(8.dp))
                                     Text("Available versions", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                     Text("Choose a file compatible with your Minecraft setup.", color = Subtle, style = MaterialTheme.typography.bodySmall)
@@ -337,13 +368,14 @@ private fun Header() {
 }
 
 @Composable
-private fun ProjectCard(project: Project, onClick: () -> Unit) {
+private fun ProjectCard(project: Project, onOpen: () -> Unit, onQuickDownload: () -> Unit) {
     Card(
-        modifier=Modifier.fillMaxWidth().clickable(onClick=onClick),
+        modifier=Modifier.fillMaxWidth(),
         shape=RoundedCornerShape(18.dp),
         colors=CardDefaults.cardColors(containerColor=Panel)
     ) {
         Column(Modifier.padding(15.dp)) {
+            Column(Modifier.fillMaxWidth().clickable(onClick=onOpen)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 if (project.iconUrl.isNotBlank()) {
                     AsyncImage(model = project.iconUrl, contentDescription = project.title,
@@ -362,11 +394,14 @@ private fun ProjectCard(project: Project, onClick: () -> Unit) {
             }
             Spacer(Modifier.height(9.dp))
             Text(project.description, color=Subtle, maxLines=2, overflow=TextOverflow.Ellipsis, style=MaterialTheme.typography.bodySmall)
+            }
             Spacer(Modifier.height(9.dp))
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Icon(Icons.Default.Download, null, tint=Violet, modifier=Modifier.size(15.dp))
                 Spacer(Modifier.width(5.dp))
                 Text("${project.downloads} downloads", color=Subtle, style=MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onQuickDownload) { Icon(Icons.Default.Download, null); Text("Download") }
             }
         }
     }
@@ -417,7 +452,9 @@ private fun InfoPage(title: String, body: String, icon: androidx.compose.ui.grap
 }
 
 private object Modrinth {
-    suspend fun search(query: String, type: String, sort: String, gameVersion: String, loader: String): List<Project> = withContext(Dispatchers.IO) {
+    suspend fun gameVersions(): List<String> = withContext(Dispatchers.IO) { val a = JSONArray(request("https://api.modrinth.com/v2/tag/game_version")); (0 until a.length()).map { a.getJSONObject(it).optString("version") } }
+    suspend fun details(id: String): Project = withContext(Dispatchers.IO) { val o = JSONObject(request("https://api.modrinth.com/v2/project/$id")); val gallery = o.optJSONArray("gallery") ?: JSONArray(); Project(id, o.optString("title"), o.optString("team"), o.optString("description"), o.optLong("downloads"), o.optString("icon_url"), "Modrinth", Html.fromHtml(o.optString("body"), Html.FROM_HTML_MODE_COMPACT).toString(), (0 until gallery.length()).mapNotNull { gallery.optJSONObject(it)?.optString("url")?.takeIf { u -> u.isNotBlank() } }) }
+    suspend fun search(query: String, type: String, sort: String, gameVersion: String, loader: String, page: Int, pageSize: Int): List<Project> = withContext(Dispatchers.IO) {
         val q = URLEncoder.encode(query, "UTF-8")
         val groups = JSONArray().apply {
             put(JSONArray().put("project_type:" + type))
@@ -425,7 +462,7 @@ private object Modrinth {
             if (loader != "Any loader") put(JSONArray().put("categories:" + loader.lowercase()))
         }
         val facets = URLEncoder.encode(groups.toString(), "UTF-8")
-        val json = request("https://api.modrinth.com/v2/search?query=$q&facets=$facets&index=$sort&limit=30")
+        val json = request("https://api.modrinth.com/v2/search?query=$q&facets=$facets&index=$sort&offset=${page * pageSize}&limit=$pageSize")
         val hits = JSONObject(json).getJSONArray("hits")
         (0 until hits.length()).map { i ->
             val o = hits.getJSONObject(i)
@@ -469,7 +506,9 @@ private object CurseForge {
     private fun classId(type: String) = when (type) { "modpack" -> 4471; "resourcepack" -> 12; "shader" -> 6552; else -> 6 }
     private fun loaderId(loader: String) = when (loader) { "Forge" -> 1; "Fabric" -> 4; "Quilt" -> 5; "NeoForge" -> 6; else -> 0 }
 
-    suspend fun search(query: String, type: String, sort: String, gameVersion: String, loader: String, key: String): List<Project> = withContext(Dispatchers.IO) {
+    suspend fun gameVersions(key: String): List<String> = withContext(Dispatchers.IO) { val c = URL("https://api.curseforge.com/v1/minecraft/version").openConnection() as HttpURLConnection; c.setRequestProperty("x-api-key", key); try { val a = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONArray("data") ?: JSONArray(); (0 until a.length()).map { a.getJSONObject(it).optString("name") }.filter { it.isNotBlank() } } finally { c.disconnect() } }
+    suspend fun details(id: String, key: String): Project = withContext(Dispatchers.IO) { val c = URL("https://api.curseforge.com/v1/mods/$id").openConnection() as HttpURLConnection; c.setRequestProperty("x-api-key", key); try { val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONObject("data"); val a = o.optJSONArray("screenshots") ?: JSONArray(); val authors = o.optJSONArray("authors") ?: JSONArray(); Project(id, o.optString("name"), if (authors.length()>0) authors.getJSONObject(0).optString("name") else "Unknown", o.optString("summary"), o.optLong("downloadCount"), o.optJSONObject("logo")?.optString("url") ?: "", "CurseForge", Html.fromHtml(o.optString("description"), Html.FROM_HTML_MODE_COMPACT).toString(), (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("url")?.takeIf { u -> u.isNotBlank() } }) } finally { c.disconnect() } }
+    suspend fun search(query: String, type: String, sort: String, gameVersion: String, loader: String, key: String, page: Int, pageSize: Int): List<Project> = withContext(Dispatchers.IO) {
         require(key.isNotBlank()) { "Add your CurseForge API key in Settings." }
         val params = buildString {
             append("gameId=432&classId=").append(classId(type))
@@ -477,7 +516,7 @@ private object CurseForge {
             if (gameVersion != "All versions") append("&gameVersion=").append(URLEncoder.encode(gameVersion, "UTF-8"))
             if (loader != "Any loader" && gameVersion != "All versions") append("&modLoaderType=").append(loaderId(loader))
             append("&sortField=").append(if (sort == "newest" || sort == "updated") "3" else "6")
-            append("&sortOrder=desc&index=0&pageSize=30")
+            append("&sortOrder=desc&index=").append(page * pageSize).append("&pageSize=").append(pageSize)
         }
         val connection = URL("https://api.curseforge.com/v1/mods/search?$params").openConnection() as HttpURLConnection
         connection.setRequestProperty("x-api-key", key)

@@ -296,6 +296,24 @@ private fun ModForge(context: Context) {
                                     Spacer(Modifier.height(8.dp))
                                     Text("Available versions", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                     Text("Choose a file compatible with your Minecraft setup.", color = Subtle, style = MaterialTheme.typography.bodySmall)
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Box(Modifier.weight(1f)) { FilterDropdown("Minecraft version", gameVersion, listOf("All versions") + availableGameVersions) { gameVersion = it } }
+                                        Box(Modifier.weight(1f)) { FilterDropdown("Mod loader", loader, listOf("Any loader", "Forge", "Fabric", "NeoForge", "Quilt")) { loader = it } }
+                                    }
+                                    Button(onClick = {
+                                        val current = selected!!
+                                        versionLoading = true
+                                        scope.launch {
+                                            versions = try {
+                                                if (current.source == "Modrinth") Modrinth.versions(current.id, gameVersion, loader)
+                                                else CurseForge.versions(current.id, gameVersion, loader, apiKey)
+                                            } catch (e: Exception) { error = e.message; emptyList() }
+                                            versionLoading = false
+                                        }
+                                    }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
+                                        Text("Apply filters")
+                                    }
                                 }
                             }
                             if (versionLoading) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Violet) } }

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,7 +45,7 @@ private val Violet = Color(0xFF9B78FF)
 private val Subtle = Color(0xFF9CA3B8)
 
 data class Project(val id: String, val title: String, val author: String, val description: String, val downloads: Long, val iconUrl: String = "", val source: String = "Modrinth", val fullDescription: String = "", val gallery: List<String> = emptyList())
-data class ProjectVersion(val title: String, val number: String, val gameVersions: String, val fileName: String, val url: String)
+data class ProjectVersion(val title: String, val number: String, val gameVersions: String, val loaders: String, val fileName: String, val url: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,7 +106,12 @@ private fun ModForge(context: Context) {
     }
 
     LaunchedEffect(tab, downloadRefresh) {
-        if (tab == "Downloads") downloadRows = withContext(Dispatchers.IO) { readModForgeDownloads(context) }
+        if (tab == "Downloads") {
+            while (true) {
+                downloadRows = withContext(Dispatchers.IO) { readModForgeDownloads(context) }
+                delay(1000)
+            }
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -348,6 +354,7 @@ private fun ModForge(context: Context) {
                                         Column(Modifier.weight(1f)) {
                                             Text(version.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text("${version.number} · ${version.gameVersions}", color = Subtle, style = MaterialTheme.typography.labelSmall)
+                                            Text("Loaders: ${version.loaders}", color = Subtle, style = MaterialTheme.typography.labelSmall)
                                             Text(version.fileName, color = Subtle, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         Button(onClick = { enqueue(context, version) }, colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
@@ -389,6 +396,14 @@ private fun ModForge(context: Context) {
                                                 Text("${formatBytes(entry.downloaded)} / ${formatBytes(entry.total)}", color = Subtle, style = MaterialTheme.typography.labelSmall)
                                             }
                                             Text(entry.path, color = Subtle, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (entry.status == "Waiting" || entry.status == "Downloading" || entry.status == "Paused") {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                                    TextButton(onClick = {
+                                                        (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(entry.id)
+                                                        downloadRefresh++
+                                                    }) { Icon(Icons.Default.Cancel, null); Text("Cancel") }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -551,6 +566,7 @@ private fun ProjectDetails(project: Project, versions: List<ProjectVersion>, loa
                         Column(Modifier.weight(1f)) {
                             Text(version.title, fontWeight=FontWeight.SemiBold, maxLines=1, overflow=TextOverflow.Ellipsis)
                             Text("${version.number} · ${version.gameVersions}", color=Subtle, style=MaterialTheme.typography.labelSmall)
+                            Text("Loaders: ${version.loaders}", color=Subtle, style=MaterialTheme.typography.labelSmall)
                             Text(version.fileName, color=Subtle, style=MaterialTheme.typography.labelSmall)
                         }
                         Button(onClick={ onDownload(version) }, colors=ButtonDefaults.buttonColors(containerColor=Violet)) {
@@ -575,7 +591,7 @@ private fun InfoPage(title: String, body: String, icon: androidx.compose.ui.grap
 }
 
 private object Modrinth {
-    suspend fun gameVersions(): List<String> = withContext(Dispatchers.IO) { val a = JSONArray(request("https://api.modrinth.com/v2/tag/game_version")); (0 until a.length()).map { a.getJSONObject(it).optString("version") } }
+    suspend fun gameVersions(): List<String> = withContext(Dispatchers.IO) { val a = JSONArray(request("https://api.modrinth.com/v2/tag/game_version")); (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optString("version_type") == "release" }.map { it.optString("version") } }
     suspend fun details(id: String): Project = withContext(Dispatchers.IO) { val o = JSONObject(request("https://api.modrinth.com/v2/project/$id")); val gallery = o.optJSONArray("gallery") ?: JSONArray(); Project(id, o.optString("title"), o.optString("team"), o.optString("description"), o.optLong("downloads"), o.optString("icon_url"), "Modrinth", Html.fromHtml(o.optString("body"), Html.FROM_HTML_MODE_COMPACT).toString(), (0 until gallery.length()).mapNotNull { gallery.optJSONObject(it)?.optString("url")?.takeIf { u -> u.isNotBlank() } }) }
     suspend fun search(query: String, type: String, sort: String, gameVersion: String, loader: String, page: Int, pageSize: Int): List<Project> = withContext(Dispatchers.IO) {
         val q = URLEncoder.encode(query, "UTF-8")
@@ -604,9 +620,13 @@ private object Modrinth {
                 if (fs.length() > 0) {
                     val f = fs.getJSONObject(0)
                     val games = v.optJSONArray("game_versions") ?: JSONArray()
-                    val gameText = (0 until games.length()).joinToString(", ") { games.optString(it) }
-                    add(ProjectVersion(v.optString("name", v.optString("version_number")),
-                        v.optString("version_number"), gameText, f.optString("filename"), f.optString("url")))
+                    val gameList = (0 until games.length()).map { games.optString(it) }
+                    val supportedLoaders = v.optJSONArray("loaders") ?: JSONArray()
+                    val loaderList = (0 until supportedLoaders.length()).map { supportedLoaders.optString(it).replaceFirstChar { c -> c.uppercase() } }
+                    if ((gameVersion == "All versions" || gameVersion in gameList) && (loader == "Any loader" || loader.lowercase() in (0 until supportedLoaders.length()).map { supportedLoaders.optString(it).lowercase() })) {
+                        add(ProjectVersion(v.optString("name", v.optString("version_number")),
+                            v.optString("version_number"), gameList.joinToString(", "), loaderList.joinToString(", ").ifBlank { "Not specified" }, f.optString("filename"), f.optString("url")))
+                    }
                 }
             }
         }
@@ -637,7 +657,7 @@ private object CurseForge {
             append("gameId=432&classId=").append(classId(type))
             if (query.isNotBlank()) append("&searchFilter=").append(URLEncoder.encode(query, "UTF-8"))
             if (gameVersion != "All versions") append("&gameVersion=").append(URLEncoder.encode(gameVersion, "UTF-8"))
-            if (loader != "Any loader" && gameVersion != "All versions") append("&modLoaderType=").append(loaderId(loader))
+            if (loader != "Any loader") append("&modLoaderType=").append(loaderId(loader))
             append("&sortField=").append(if (sort == "newest" || sort == "updated") "3" else "6")
             append("&sortOrder=desc&index=").append(page * pageSize).append("&pageSize=").append(pageSize)
         }
@@ -679,12 +699,11 @@ private object CurseForge {
                     val gameArray = f.optJSONArray("gameVersions") ?: JSONArray()
                     val games = (0 until gameArray.length()).map { gameArray.optString(it) }
                     val loaderArray = f.optJSONArray("sortableGameVersions") ?: JSONArray()
-                    val foundLoaders = (0 until loaderArray.length()).mapNotNull { j ->
-                        when (loaderArray.getJSONObject(j).optInt("modLoader")) { 1 -> "Forge"; 4 -> "Fabric"; 5 -> "Quilt"; 6 -> "NeoForge"; else -> null }
-                    }.distinct()
+                    val modLoaderId = f.optInt("modLoader", 0)
+                    val fileLoader = when (modLoaderId) { 1 -> "Forge"; 4 -> "Fabric"; 5 -> "Quilt"; 6 -> "NeoForge"; else -> "" }
                     val url = f.optString("downloadUrl")
-                    if (url.isNotBlank() && (gameVersion == "All versions" || gameVersion in games) && (loader == "Any loader" || loader in foundLoaders)) {
-                        add(ProjectVersion(f.optString("displayName"), f.optInt("id").toString(), games.joinToString(", "), f.optString("fileName"), url))
+                    if (url.isNotBlank() && (gameVersion == "All versions" || gameVersion in games) && (loader == "Any loader" || loader == fileLoader)) {
+                        add(ProjectVersion(f.optString("displayName"), f.optInt("id").toString(), games.joinToString(", "), fileLoader.ifBlank { "Not specified" }, f.optString("fileName"), url))
                     }
                 }
             }

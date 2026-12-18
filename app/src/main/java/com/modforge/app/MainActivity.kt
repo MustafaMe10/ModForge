@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,7 +40,7 @@ private val Panel = Color(0xFF171A27)
 private val Violet = Color(0xFF9B78FF)
 private val Subtle = Color(0xFF9CA3B8)
 
-data class Project(val id: String, val title: String, val author: String, val description: String, val downloads: Long, val iconUrl: String = "")
+data class Project(val id: String, val title: String, val author: String, val description: String, val downloads: Long, val iconUrl: String = "", val source: String = "Modrinth")
 data class ProjectVersion(val title: String, val number: String, val gameVersions: String, val fileName: String, val url: String)
 
 class MainActivity : ComponentActivity() {
@@ -56,6 +57,8 @@ private fun ModForge(context: Context) {
     var kind by remember { mutableStateOf("mod") }
     var gameVersion by remember { mutableStateOf("All versions") }
     var loader by remember { mutableStateOf("Any loader") }
+    var source by remember { mutableStateOf("Modrinth") }
+    var apiKey by remember { mutableStateOf(context.getSharedPreferences("modforge", Context.MODE_PRIVATE).getString("curseforge_key", "") ?: "") }
     var sort by remember { mutableStateOf("relevance") }
     var projects by remember { mutableStateOf<List<Project>>(emptyList()) }
     var selected by remember { mutableStateOf<Project?>(null) }
@@ -68,7 +71,7 @@ private fun ModForge(context: Context) {
     suspend fun loadProjects() {
         loading = true
         error = null
-        try { projects = Modrinth.search(query, kind, sort) }
+        try { projects = if (source == "Modrinth") Modrinth.search(query, kind, sort, gameVersion, loader) else CurseForge.search(query, kind, sort, gameVersion, loader, apiKey) }
         catch (e: Exception) { error = e.message ?: "Something went wrong" }
         loading = false
     }
@@ -127,6 +130,11 @@ private fun ModForge(context: Context) {
                                     )
                                 )
                                 Spacer(Modifier.height(10.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("SOURCE", color = Subtle, style = MaterialTheme.typography.labelSmall)
+                                    FilterChip(selected = source == "Modrinth", onClick = { source = "Modrinth" }, label = { Text("Modrinth") })
+                                    FilterChip(selected = source == "CurseForge", onClick = { source = "CurseForge" }, label = { Text("CurseForge") })
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf("mod" to "Mods", "modpack" to "Modpacks", "resourcepack" to "Resource Packs", "shader" to "Shaders").forEach { (value,label) ->
                                         FilterChip(
@@ -138,6 +146,10 @@ private fun ModForge(context: Context) {
                                             )
                                         )
                                     }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterDropdown("Minecraft version", gameVersion, listOf("All versions","1.21.1","1.20.1","1.19.2","1.18.2","1.16.5","1.12.2","1.8.9")) { gameVersion = it }
+                                    FilterDropdown("Mod loader", loader, listOf("Any loader","Forge","Fabric","NeoForge","Quilt")) { loader = it }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Sort by", color = Subtle, style = MaterialTheme.typography.labelMedium)
@@ -156,11 +168,11 @@ private fun ModForge(context: Context) {
                                     onClick = { scope.launch { loadProjects() } },
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.buttonColors(containerColor = Violet)
-                                ) { Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text("Search content") }
+                                ) { Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text("Search " + source) }
                                 Spacer(Modifier.height(12.dp))
                                 Text("Projects", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
-                            LaunchedEffect(kind, sort) { loadProjects() }
+                            LaunchedEffect(kind, sort, gameVersion, loader, source) { loadProjects() }
                             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Violet)
                             error?.let { Text(it, color = Color(0xFFFF8B8B), modifier = Modifier.padding(16.dp)) }
                             LazyColumn(
@@ -189,6 +201,21 @@ private fun ModForge(context: Context) {
                     else -> InfoPage("Settings", "ModForge 0.1.0\nDark theme · English · Download only", Icons.Default.Settings)
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun FilterDropdown(label: String, value: String, options: List<String>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, shape = RoundedCornerShape(12.dp)) {
+            Column { Text(label, style = MaterialTheme.typography.labelSmall, color = Subtle); Text(value, style = MaterialTheme.typography.labelMedium) }
+            Icon(Icons.Default.ArrowDropDown, null)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false }) }
         }
     }
 }
@@ -297,7 +324,7 @@ private object Modrinth {
         (0 until hits.length()).map { i ->
             val o = hits.getJSONObject(i)
             Project(o.getString("project_id"), o.optString("title"), o.optString("author"),
-                o.optString("description"), o.optLong("downloads"), o.optString("icon_url"))
+                o.optString("description"), o.optLong("downloads"), o.optString("icon_url"), "Modrinth")
         }
     }
 

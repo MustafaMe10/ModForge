@@ -90,7 +90,23 @@ private fun ModForge(context: Context) {
         loading = false
     }
 
-    LaunchedEffect(source) { availableGameVersions = try { if (source == "Modrinth") Modrinth.gameVersions() else CurseForge.gameVersions(apiKey) } catch (_: Exception) { emptyList() } }
+    var versionsError by remember { mutableStateOf<String?>(null) }
+    var downloadRows by remember { mutableStateOf<List<DownloadEntry>>(emptyList()) }
+    var downloadRefresh by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(source, apiKey) {
+        availableGameVersions = emptyList()
+        versionsError = null
+        try {
+            val fetched = if (source == "Modrinth") Modrinth.gameVersions() else if (apiKey.isNotBlank()) CurseForge.gameVersions(apiKey) else emptyList()
+            availableGameVersions = fetched.distinct()
+            if (fetched.isEmpty()) versionsError = if (source == "CurseForge" && apiKey.isBlank()) "Add your CurseForge API key in Settings to load its Minecraft versions." else "Could not load Minecraft versions. Check your connection and retry."
+        } catch (e: Exception) { versionsError = e.message ?: "Could not load Minecraft versions." }
+    }
+
+    LaunchedEffect(tab, downloadRefresh) {
+        if (tab == "Downloads") downloadRows = withContext(Dispatchers.IO) { readModForgeDownloads(context) }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Violet, background = Night, surface = Panel,
@@ -190,6 +206,14 @@ private fun ModForge(context: Context) {
                                         Box(Modifier.weight(1f)) {
                                             FilterDropdown("Mod loader", loader, listOf("Any loader","Forge","Fabric","NeoForge","Quilt")) { loader = it; page = 0 }
                                         }
+                                    }
+                                    if (versionsError != null) {
+                                        Text(versionsError!!, color = Color(0xFFFFB36B), style = MaterialTheme.typography.labelSmall)
+                                        TextButton(onClick = { scope.launch {
+                                            versionsError = null
+                                            try { availableGameVersions = (if (source == "Modrinth") Modrinth.gameVersions() else CurseForge.gameVersions(apiKey)).distinct(); if (availableGameVersions.isEmpty()) versionsError = "No Minecraft versions were returned." }
+                                            catch (e: Exception) { versionsError = e.message ?: "Could not load versions." }
+                                        } }) { Text("Retry loading versions") }
                                     }
                                     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                                         Text("SORT", color = Subtle, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -335,7 +359,43 @@ private fun ModForge(context: Context) {
                         }
                     }
                 }
-                "Downloads" -> InfoPage("Downloads", "Files are saved in Downloads/ModForge using Android's download manager.", Icons.Default.Download, Modifier.fillMaxSize().padding(padding))
+                "Downloads" -> {
+                    Column(Modifier.fillMaxSize().padding(padding)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Downloads", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                Text("Files saved by ModForge", color = Subtle, style = MaterialTheme.typography.bodySmall)
+                            }
+                            IconButton(onClick = { downloadRefresh++ }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh downloads", tint = Violet) }
+                        }
+                        if (downloadRows.isEmpty()) {
+                            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                Icon(Icons.Default.Download, null, tint = Violet, modifier = Modifier.size(54.dp))
+                                Spacer(Modifier.height(12.dp))
+                                Text("No ModForge downloads yet", fontWeight = FontWeight.Bold)
+                                Text("Downloaded files will appear here.", color = Subtle)
+                                Text("Folder: Downloads/ModForge", color = Subtle, style = MaterialTheme.typography.labelSmall)
+                            }
+                        } else {
+                            LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                items(downloadRows, key = { it.id }) { entry ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                                        Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                                            Text(entry.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(entry.status, color = if (entry.status == "Failed") Color(0xFFFF8B8B) else Subtle, style = MaterialTheme.typography.labelSmall)
+                                            if (entry.total > 0) {
+                                                LinearProgressIndicator(progress = { (entry.downloaded.toFloat() / entry.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Violet)
+                                                Text("${formatBytes(entry.downloaded)} / ${formatBytes(entry.total)}", color = Subtle, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Text(entry.path, color = Subtle, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 "Library" -> InfoPage("Your library", "Your saved projects will appear here in a future update.", Icons.Default.Bookmarks, Modifier.fillMaxSize().padding(padding))
                 else -> {
                     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp)) {
@@ -630,6 +690,46 @@ private object CurseForge {
             }
         } finally { connection.disconnect() }
     }
+}
+
+private data class DownloadEntry(val id: Long, val title: String, val status: String, val downloaded: Long, val total: Long, val path: String)
+
+private fun readModForgeDownloads(context: Context): List<DownloadEntry> {
+    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    val cursor = manager.query(DownloadManager.Query())
+    val result = mutableListOf<DownloadEntry>()
+    cursor.use {
+        val idCol = it.getColumnIndex(DownloadManager.COLUMN_ID)
+        val titleCol = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
+        val statusCol = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+        val downloadedCol = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+        val totalCol = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+        val localCol = it.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+        while (it.moveToNext()) {
+            val uri = if (localCol >= 0) it.getString(localCol).orEmpty() else ""
+            val title = if (titleCol >= 0) it.getString(titleCol).orEmpty() else "Download"
+            if (!uri.contains("ModForge", ignoreCase = true) && !title.contains("ModForge", ignoreCase = true) && !uri.contains("/Download/ModForge/", ignoreCase = true)) continue
+            val status = when (if (statusCol >= 0) it.getInt(statusCol) else -1) {
+                DownloadManager.STATUS_PENDING -> "Waiting"
+                DownloadManager.STATUS_RUNNING -> "Downloading"
+                DownloadManager.STATUS_PAUSED -> "Paused"
+                DownloadManager.STATUS_SUCCESSFUL -> "Completed"
+                DownloadManager.STATUS_FAILED -> "Failed"
+                else -> "Unknown"
+            }
+            result.add(DownloadEntry(if (idCol >= 0) it.getLong(idCol) else result.size.toLong(), title, status,
+                if (downloadedCol >= 0) it.getLong(downloadedCol) else 0L,
+                if (totalCol >= 0) it.getLong(totalCol) else -1L, uri.ifBlank { "Downloads/ModForge" }))
+        }
+    }
+    return result.sortedByDescending { it.id }
+}
+
+private fun formatBytes(value: Long): String {
+    if (value < 0) return "Unknown size"
+    if (value < 1024) return "$value B"
+    if (value < 1024 * 1024) return "%.1f KB".format(value / 1024.0)
+    return "%.1f MB".format(value / (1024.0 * 1024.0))
 }
 
 private fun enqueue(context: Context, version: ProjectVersion) {

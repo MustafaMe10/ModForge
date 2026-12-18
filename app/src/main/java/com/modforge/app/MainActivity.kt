@@ -404,8 +404,8 @@ private fun ProjectDetails(project: Project, versions: List<ProjectVersion>, loa
 }
 
 @Composable
-private fun InfoPage(title: String, body: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Column(Modifier.fillMaxSize().padding(26.dp), horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.Center) {
+private fun InfoPage(title: String, body: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier.fillMaxSize()) {
+    Column(modifier.padding(26.dp), horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.Center) {
         Icon(icon, null, tint=Violet, modifier=Modifier.size(56.dp))
         Spacer(Modifier.height(14.dp))
         Text(title, style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)

@@ -240,11 +240,26 @@ private fun ModForge(context: Context) {
                                         versionLoading = true
                                         scope.launch {
                                             val details = try { if (project.source == "Modrinth") Modrinth.details(project.id) else CurseForge.details(project.id, apiKey) } catch (_: Exception) { project }
-                                            selected = details
+                                            selected = details.copy(author = project.author, downloads = project.downloads)
                                             versions = try { if (project.source == "Modrinth") Modrinth.versions(project.id, gameVersion, loader) else CurseForge.versions(project.id, gameVersion, loader, apiKey) } catch (e: Exception) { error = e.message; emptyList() }
                                             versionLoading = false
                                         }
-                                    }, onQuickDownload = { pendingDownload = project; chooseDownloadVersion = gameVersion; chooseDownloadLoader = loader })
+                                    }, onQuickDownload = {
+                                        if (gameVersion == "All versions" && loader == "Any loader") {
+                                            pendingDownload = project
+                                            chooseDownloadVersion = "All versions"
+                                            chooseDownloadLoader = "Any loader"
+                                        } else {
+                                            scope.launch {
+                                                try {
+                                                    val files = if (project.source == "Modrinth") Modrinth.versions(project.id, gameVersion, loader)
+                                                        else CurseForge.versions(project.id, gameVersion, loader, apiKey)
+                                                    val file = files.firstOrNull()
+                                                    if (file != null) enqueue(context, file) else error = "No files match your current filters."
+                                                } catch (e: Exception) { error = e.message ?: "Download lookup failed" }
+                                            }
+                                        }
+                                    })
                                 }
                             }
                             item {
@@ -329,6 +344,36 @@ private fun ModForge(context: Context) {
                     }
                 }
             }
+        }
+        if (pendingDownload != null) {
+            AlertDialog(
+                onDismissRequest = { pendingDownload = null },
+                title = { Text("Choose download filters") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Choose the Minecraft version and mod loader for this download.")
+                        FilterDropdown("Minecraft version", chooseDownloadVersion, listOf("All versions") + availableGameVersions) { chooseDownloadVersion = it }
+                        FilterDropdown("Mod loader", chooseDownloadLoader, listOf("Any loader", "Forge", "Fabric", "NeoForge", "Quilt")) { chooseDownloadLoader = it }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val project = pendingDownload ?: return@TextButton
+                        pendingDownload = null
+                        scope.launch {
+                            versionLoading = true
+                            try {
+                                val files = if (project.source == "Modrinth") Modrinth.versions(project.id, chooseDownloadVersion, chooseDownloadLoader)
+                                    else CurseForge.versions(project.id, chooseDownloadVersion, chooseDownloadLoader, apiKey)
+                                val file = files.firstOrNull()
+                                if (file != null) enqueue(context, file) else error = "No files match those filters."
+                            } catch (e: Exception) { error = e.message ?: "Download lookup failed" }
+                            versionLoading = false
+                        }
+                    }) { Text("Find and download") }
+                },
+                dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancel") } }
+            )
         }
     }
 }
